@@ -2524,9 +2524,14 @@ class ActiveHost final {
    private:
     enum class State { kHall, kForeground };
 
+    // Linked to an account, or built without a control service to link to.
+    [[nodiscard]] bool Linked() const {
+        return !remote_control::RemoteControlAgent::LinkRequired() || remote_control_.Bound();
+    }
+
     [[nodiscard]] bool CanLaunch() const {
         const AppLifecycleState lifecycle = app_controller_.state();
-        return staged_install_token_ == 0U && catalog_.count != 0U && remote_control_.Bound() &&
+        return staged_install_token_ == 0U && catalog_.count != 0U && Linked() &&
                (lifecycle == AppLifecycleState::kNotRunning || lifecycle == AppLifecycleState::kSuspended);
     }
 
@@ -3211,7 +3216,7 @@ class ActiveHost final {
             return true;
         }
         // Removed from its account (from the app): leave Settings for setup.
-        if (!modal && !remote_control_.Bound()) {
+        if (!modal && !Linked()) {
             return true;
         }
         if (!modal && ReadFirmwareUpdate(remote_control_).in_progress) {
@@ -3436,7 +3441,7 @@ class ActiveHost final {
         if (shell_.PowerTransitionRequested()) {
             return true;
         }
-        if (!remote_control_.Bound()) {
+        if (!Linked()) {
             return RunSetup();
         }
         if (!ShowCurrentHall()) {
@@ -3507,7 +3512,7 @@ class ActiveHost final {
             if (update.in_progress || update.available != hall_firmware_update_available_) {
                 return true;
             }
-            if (!remote_control_.Bound()) {
+            if (!Linked()) {
                 return true;
             }
             if (!pending_action.has_value()) {

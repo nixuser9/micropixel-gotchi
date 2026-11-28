@@ -59,6 +59,10 @@ class RemoteControlAgent final {
     // Returns a finished release outcome to idle once it has been shown.
     void AcknowledgeRelease();
     [[nodiscard]] bool Bound() const;
+    // True when this build names a control service, so the Gotchi must be
+    // linked to an account before it is usable. A build without one can never
+    // link, and skips the account gate.
+    [[nodiscard]] static bool LinkRequired();
     [[nodiscard]] host_ui::RemoteControlModel Snapshot() const;
     void CopySnapshot(host_ui::RemoteControlModel& destination) const;
     void CopyFirmwareReleaseNotes(std::span<char> destination, uint32_t revision) const;

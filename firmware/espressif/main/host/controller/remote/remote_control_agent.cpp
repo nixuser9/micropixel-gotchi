@@ -729,6 +729,14 @@ void RemoteControlAgent::AcknowledgeRelease() {
     }
 }
 
+bool RemoteControlAgent::LinkRequired() {
+#if CONFIG_MICROPIXEL_REMOTE_CONTROL_AGENT
+    return CONFIG_MICROPIXEL_REMOTE_CONTROL_HOST[0] != '\0';
+#else
+    return false;
+#endif
+}
+
 bool RemoteControlAgent::Bound() const {
     std::lock_guard<std::mutex> lock(model_mutex_);
     return model_.bound;
