@@ -15,11 +15,10 @@ list(APPEND micropixel_sources
     "platform/transports/usb_serial_jtag_local_control.cpp"
 )
 
-if(CONFIG_BT_ENABLED)
-    list(APPEND micropixel_requires bt)
-endif()
+# Component requirements are resolved before every sdkconfig value is known,
+# so these stay unconditional; bt builds nothing when Bluetooth is disabled.
+list(APPEND micropixel_requires bt esp_adc)
 
 if(CONFIG_MICROPIXEL_GOTCHI_PIN_PROBE)
     list(APPEND micropixel_sources "platform/boards/cheeko-gotchi/pin_probe.cpp")
-    list(APPEND micropixel_requires esp_adc)
 endif()
