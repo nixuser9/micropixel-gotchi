@@ -121,7 +121,7 @@ esp_err_t DisplayHardware::SetRotated180(bool rotated) {
     if (panel_ == nullptr) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (rotated == rotated_180_) {
+    if (rotated == rotated_180_.load(std::memory_order_acquire)) {
         return ESP_OK;
     }
     ESP_RETURN_ON_ERROR(esp_lcd_panel_mirror(panel_, rotated ? !kMirrorX : kMirrorX, rotated ? !kMirrorY : kMirrorY),
@@ -129,7 +129,7 @@ esp_err_t DisplayHardware::SetRotated180(bool rotated) {
     ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(panel_, rotated ? kRotatedColumnGap : kColumnGap, 0), kTag,
                         "set panel gap failed");
     SetCst810Rotated180(rotated);
-    rotated_180_ = rotated;
+    rotated_180_.store(rotated, std::memory_order_release);
     ESP_LOGI(kTag, "screen turned %s", rotated ? "upside down" : "upright");
     return ESP_OK;
 }
