@@ -22,6 +22,12 @@ namespace {
 
 constexpr char kTag[] = "micropixel_status";
 constexpr uint16_t kTransitionComplete = 1000U;
+
+const char* BluetoothDetail(const host_ui::StatusLayerModel& model) {
+    if (!model.bluetooth_available) return UiText(host_strings::Id::kUiNA);
+    if (model.bluetooth_connected) return "LINKED";
+    return model.bluetooth_enabled ? UiText(host_strings::Id::kUiOn) : UiText(host_strings::Id::kUiOffCaps);
+}
 constexpr lv_opa_t kPerformanceOverlayBackingOpa = 176;
 
 constexpr int32_t Scale480To720(int32_t value) { return value * 3 / 2; }
@@ -88,9 +94,11 @@ const StatusLayerUi::Layout& StatusLayerUi::ActiveLayout() const {
         .screen_height = 240,
         .dialog = {.x = 8, .y = 8, .width = 280, .height = 200},
         .dialog_hidden_y = -200,
-        .quick = {{.x = 16, .y = 16, .width = 84, .height = 48},
-                  {.x = 106, .y = 16, .width = 84, .height = 48},
-                  {.x = 196, .y = 16, .width = 84, .height = 48}},
+        // Four tiles: Wi-Fi, Bluetooth (or 4G), FPS and Rotate.
+        .quick = {{.x = 16, .y = 16, .width = 60, .height = 48},
+                  {.x = 84, .y = 16, .width = 60, .height = 48},
+                  {.x = 152, .y = 16, .width = 60, .height = 48},
+                  {.x = 220, .y = 16, .width = 60, .height = 48}},
         .sliders = {{.x = 16, .y = 70, .width = 128, .height = 66}, {.x = 152, .y = 70, .width = 128, .height = 66}},
         .metrics = {{.x = 16, .y = 142, .width = 84, .height = 56},
                     {.x = 106, .y = 142, .width = 84, .height = 56},
@@ -323,9 +331,12 @@ StatusLayerUi::Bounds StatusLayerUi::TargetBounds(TouchTarget target) const {
         case TouchTarget::kWifi:
             return layout_->quick[0];
         case TouchTarget::kCellular:
+        case TouchTarget::kBluetooth:
             return layout_->quick[1];
         case TouchTarget::kPerformance:
             return layout_->quick[2];
+        case TouchTarget::kAutoRotate:
+            return layout_->quick[3];
         case TouchTarget::kBrightness:
             return layout_->sliders[0];
         case TouchTarget::kVolume:
@@ -349,9 +360,12 @@ int32_t StatusLayerUi::QuickIndex(TouchTarget target) {
         case TouchTarget::kWifi:
             return 0;
         case TouchTarget::kCellular:
+        case TouchTarget::kBluetooth:
             return 1;
         case TouchTarget::kPerformance:
             return 2;
+        case TouchTarget::kAutoRotate:
+            return 3;
         default:
             return -1;
     }
@@ -398,6 +412,12 @@ void StatusLayerUi::EmitTarget(TouchTarget target, uint64_t timestamp_us) {
             break;
         case TouchTarget::kPerformance:
             EmitAction(host_ui::SystemUiActionType::kTogglePerformanceOverlay);
+            break;
+        case TouchTarget::kBluetooth:
+            EmitAction(host_ui::SystemUiActionType::kToggleBluetooth);
+            break;
+        case TouchTarget::kAutoRotate:
+            EmitAction(host_ui::SystemUiActionType::kToggleAutoRotate);
             break;
         case TouchTarget::kBrightness:
         case TouchTarget::kVolume:
@@ -682,15 +702,20 @@ void StatusLayerUi::EmitSliderValue(TouchTarget target, uint8_t percent, uint64_
                percent);
 }
 
+bool StatusLayerUi::AutoRotateTileAvailable(const host_ui::StatusLayerModel& model) const {
+    return model.auto_rotate_available && layout_ != nullptr && layout_->quick[3].width > 0;
+}
+
 StatusLayerUi::TouchTarget StatusLayerUi::QuickTarget(const lv_obj_t* object) const {
-    static constexpr TouchTarget kQuickTargets[]{
+    const TouchTarget quick_targets[kQuickTileCount]{
         TouchTarget::kWifi,
-        TouchTarget::kCellular,
+        bluetooth_tile_ ? TouchTarget::kBluetooth : TouchTarget::kCellular,
         TouchTarget::kPerformance,
+        TouchTarget::kAutoRotate,
     };
-    for (int32_t index = 0; index < 3; ++index) {
+    for (uint32_t index = 0U; index < kQuickTileCount; ++index) {
         if (quick_panels_[index] == object) {
-            return kQuickTargets[index];
+            return quick_targets[index];
         }
     }
     return TouchTarget::kNone;
@@ -899,7 +924,8 @@ void StatusLayerUi::ResetObjectPointers() {
     std::fill(std::begin(cellular_sim_labels_), std::end(cellular_sim_labels_), nullptr);
     std::fill(std::begin(cellular_detail_values_), std::end(cellular_detail_values_), nullptr);
     status_dialog_ = nullptr;
-    for (uint32_t index = 0U; index < 3U; ++index) {
+    bluetooth_tile_ = false;
+    for (uint32_t index = 0U; index < kQuickTileCount; ++index) {
         quick_panels_[index] = nullptr;
         quick_name_labels_[index] = nullptr;
         quick_detail_labels_[index] = nullptr;
@@ -964,7 +990,17 @@ void StatusLayerUi::UpdateControlsLocked(const host_ui::StatusLayerModel& model)
                                             : (model.cellular_enabled ? (compact ? "SIM/NET" : "SIM / NETWORK")
                                                                       : (compact ? "NET" : "NETWORK")));
     UpdateQuickCardLocked(TouchTarget::kWifi, wifi_detail, model.wifi_enabled, model.wifi_available);
-    UpdateQuickCardLocked(TouchTarget::kCellular, cellular_detail, model.cellular_enabled, model.cellular_available);
+    if (bluetooth_tile_) {
+        UpdateQuickCardLocked(TouchTarget::kBluetooth, BluetoothDetail(model), model.bluetooth_enabled,
+                              model.bluetooth_available);
+    } else {
+        UpdateQuickCardLocked(TouchTarget::kCellular, cellular_detail, model.cellular_enabled,
+                              model.cellular_available);
+    }
+    if (AutoRotateTileAvailable(model)) {
+        UpdateQuickCardLocked(TouchTarget::kAutoRotate, model.auto_rotate_enabled ? "AUTO" : "OFF",
+                              model.auto_rotate_enabled, true);
+    }
     UpdateQuickCardLocked(TouchTarget::kPerformance,
                           compact ? (model.performance_overlay_enabled ? UiText(host_strings::Id::kUiCpuOn)
                                                                        : UiText(host_strings::Id::kUiCpuOff))
@@ -1041,8 +1077,18 @@ void StatusLayerUi::DrawLayerLocked(const host_ui::StatusLayerModel& model) {
                                             : (model.cellular_enabled ? (compact ? "SIM/NET" : "SIM / NETWORK")
                                                                       : (compact ? "NET" : "NETWORK")));
     DrawQuickCard(status_dialog_, TouchTarget::kWifi, "WIFI", wifi_detail, model.wifi_enabled, model.wifi_available);
-    DrawQuickCard(status_dialog_, TouchTarget::kCellular, "4G", cellular_detail, model.cellular_enabled,
-                  model.cellular_available);
+    bluetooth_tile_ = !model.cellular_available && model.bluetooth_available;
+    if (bluetooth_tile_) {
+        DrawQuickCard(status_dialog_, TouchTarget::kBluetooth, "BT", BluetoothDetail(model), model.bluetooth_enabled,
+                      model.bluetooth_available);
+    } else {
+        DrawQuickCard(status_dialog_, TouchTarget::kCellular, "4G", cellular_detail, model.cellular_enabled,
+                      model.cellular_available);
+    }
+    if (AutoRotateTileAvailable(model)) {
+        DrawQuickCard(status_dialog_, TouchTarget::kAutoRotate, "ROTATE", model.auto_rotate_enabled ? "AUTO" : "OFF",
+                      model.auto_rotate_enabled, true);
+    }
     DrawQuickCard(status_dialog_, TouchTarget::kPerformance, "FPS",
                   compact ? (model.performance_overlay_enabled ? UiText(host_strings::Id::kUiCpuOn)
                                                                : UiText(host_strings::Id::kUiCpuOff))

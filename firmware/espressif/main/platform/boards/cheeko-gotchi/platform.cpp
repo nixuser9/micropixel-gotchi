@@ -19,6 +19,8 @@
 #include "platform/audio/es7210_microphone.hpp"
 #include "platform/audio/es8311_i2s_audio_sink.hpp"
 #include "platform/bluetooth/ble_advertiser.hpp"
+#include "device/contracts/quick_controls.hpp"
+#include "platform/boards/cheeko-gotchi/auto_rotate.hpp"
 #include "platform/boards/cheeko-gotchi/board_config.hpp"
 #include "platform/boards/cheeko-gotchi/board_hardware.hpp"
 #include "platform/boards/cheeko-gotchi/display_hardware.hpp"
@@ -136,6 +138,58 @@ struct CheekoGotchiState final {
     }
     return esp_lcd_panel_disp_on_off(hardware.Panel(), true);
 }
+
+// The Bluetooth and Rotate tiles of the quick-settings sheet. The Host applies
+// the saved choices at boot, so Bluetooth stays off (and its controller memory
+// free) until it is switched on.
+class CheekoGotchiQuickControls final : public device::QuickControls {
+   public:
+    CheekoGotchiQuickControls(bluetooth::BleAdvertiser& ble, board_detail::AutoRotate& rotate)
+        : ble_(ble), rotate_(rotate) {}
+
+    void SetAutoRotateAvailable(bool available) { auto_rotate_available_ = available; }
+
+    [[nodiscard]] device::QuickControlsSnapshot Snapshot() const override {
+        return {
+            .bluetooth_available = kBluetoothAvailable,
+            .bluetooth_enabled = ble_.Started(),
+            .bluetooth_connected = ble_.Connected(),
+            .auto_rotate_available = auto_rotate_available_,
+            .auto_rotate_enabled = rotate_.Enabled(),
+        };
+    }
+
+    [[nodiscard]] bool SetBluetoothEnabled(bool enabled) override {
+        if (!kBluetoothAvailable) {
+            return !enabled;
+        }
+        if (enabled == ble_.Started()) {
+            return true;
+        }
+        const esp_err_t status = enabled ? ble_.Start("Gotchi") : ble_.Stop();
+        if (status != ESP_OK) {
+            ESP_LOGW(kTag, "Bluetooth LE %s failed: %s", enabled ? "start" : "stop", esp_err_to_name(status));
+        }
+        return status == ESP_OK;
+    }
+
+    [[nodiscard]] bool SetAutoRotateEnabled(bool enabled) override {
+        if (!auto_rotate_available_) {
+            return !enabled;
+        }
+        return enabled == rotate_.Enabled() || rotate_.SetEnabled(enabled) == ESP_OK;
+    }
+
+   private:
+#if CONFIG_MICROPIXEL_BLE_ADVERTISING
+    static constexpr bool kBluetoothAvailable = true;
+#else
+    static constexpr bool kBluetoothAvailable = false;
+#endif
+    bluetooth::BleAdvertiser& ble_;
+    board_detail::AutoRotate& rotate_;
+    bool auto_rotate_available_{};
+};
 
 // Brightness, volume and screen capture; the remaining optional roles stay
 // null and the shared UI remains fully usable without them.
@@ -298,16 +352,13 @@ class CheekoGotchiBoard final : public Board {
             ESP_LOGW(kTag, "pin probe unavailable: %s", esp_err_to_name(probe_status));
         }
 #endif
-        esp_err_t ble_status = ESP_ERR_NOT_SUPPORTED;
-#if CONFIG_MICROPIXEL_BLE_ADVERTISING
-        ble_status = ble_.Start("Gotchi");
-        if (ble_status != ESP_OK) {
-            ESP_LOGW(kTag, "Bluetooth LE unavailable for this boot: %s", esp_err_to_name(ble_status));
-        }
-#endif
+        // Bluetooth and auto-rotate start when the Host applies the saved settings.
+        quick_controls_.SetAutoRotateAvailable(sensors_.acceleration_available());
+        device::RegisterQuickControls(quick_controls_);
         ESP_LOGI(kTag, "ready: JD9853 + %s, native Wi-Fi, audio=%s, mic=%s, ble=%s, accel=%s",
                  touch_status == ESP_OK ? "CST810" : "no touch", audio_status == ESP_OK ? "ES8311" : "off",
-                 microphone_status == ESP_OK ? "ES7210" : "off", ble_status == ESP_OK ? "on" : "off",
+                 microphone_status == ESP_OK ? "ES7210" : "off",
+                 quick_controls_.Snapshot().bluetooth_available ? "on demand" : "off",
                  sensors_.acceleration_available() ? "on" : "off");
         return registered && context.Publish(registration) ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
@@ -367,6 +418,8 @@ class CheekoGotchiBoard final : public Board {
         .self_test_seconds = CONFIG_MICROPIXEL_GOTCHI_MIC_SELF_TEST_SECONDS,
     }};
     bluetooth::BleAdvertiser ble_{};
+    board_detail::AutoRotate auto_rotate_{display_, sensors_};
+    CheekoGotchiQuickControls quick_controls_{ble_, auto_rotate_};
     CheekoGotchiPresentation presentation_;
     host_ui::lvgl::square_common::SquareSystemUi system_ui_;
     // Apps see the three front keys as confirm and left/right.

@@ -248,13 +248,15 @@ menu "MicroPixel board backends"
             tag, to locate the power key and battery sense lines. Read-only.
 
     config MICROPIXEL_BLE_ADVERTISING
-        bool "Start Bluetooth LE advertising at boot"
+        bool "Offer Bluetooth LE advertising"
         depends on BT_NIMBLE_ENABLED
         default y
         help
-            Brings up NimBLE and advertises the device as a connectable
-            peripheral with the standard GAP and GATT services. No Guest API
-            or pairing flow uses it yet.
+            Adds a Bluetooth switch to the quick-settings sheet. When it is on,
+            NimBLE advertises the device as a connectable peripheral with the
+            standard GAP and GATT services; when it is off (the default), the
+            stack and controller are shut down and their internal RAM is free.
+            No Guest API or pairing flow uses it yet.
 
     config MICROPIXEL_SMOKE_AUTORUN_FIRST_APP
         bool "Automatically run the first App once during Null-board smoke testing"

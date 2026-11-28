@@ -35,3 +35,8 @@ CONFIG_MICROPIXEL_GOTCHI_PIN_PROBE=y
 # One advertising set plus one connection is all the peripheral needs; each
 # extra controller activity costs internal RAM that Wi-Fi buffers compete for.
 CONFIG_BT_CTRL_BLE_MAX_ACT=2
+# The controller code runs from flash (about 20 KB of IRAM back) and drops the
+# scanner and test mode a peripheral-only Gotchi never uses.
+CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y
+# CONFIG_BT_CTRL_BLE_SCAN is not set
+# CONFIG_BT_CTRL_DTM_ENABLE is not set

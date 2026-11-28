@@ -16,4 +16,7 @@ inline constexpr uint8_t kCst810Address = 0x15U;
 [[nodiscard]] esp_err_t NewCst810Touch(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t& config,
                                        esp_lcd_touch_handle_t* touch_out);
 
+// Turns reported coordinates through 180 degrees to follow a flipped panel.
+void SetCst810Rotated180(bool rotated);
+
 }  // namespace micropixel::platform::cheeko_gotchi

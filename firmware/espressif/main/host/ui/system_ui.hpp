@@ -244,6 +244,13 @@ struct StatusLayerModel final {
     bool external_power_connected{};
     bool external_power_available{};
     bool performance_overlay_enabled{};
+    // Optional board switches (device::QuickControls). The *_enabled fields are
+    // the saved preferences; availability and connection come from the board.
+    bool bluetooth_available{};
+    bool bluetooth_enabled{};
+    bool bluetooth_connected{};
+    bool auto_rotate_available{};
+    bool auto_rotate_enabled{};
 };
 
 enum class SystemMenuItem : uint32_t {
@@ -582,6 +589,8 @@ enum class SystemUiActionType {
     kSetBrightness,
     kSetVolume,
     kTogglePerformanceOverlay,
+    kToggleBluetooth,
+    kToggleAutoRotate,
     // Internal Host wake-up signals. SystemUi implementations never emit
     // these actions directly.
     kPowerButtonPressed,

@@ -2,6 +2,7 @@
 #include "platform/boards/cheeko-gotchi/cst810_touch.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 
@@ -15,6 +16,7 @@ constexpr char kTag[] = "cst810";
 // Finger count, then X and Y as 12-bit big-endian values.
 constexpr uint8_t kFingerCountRegister = 0x02U;
 constexpr uint8_t kSingleTrack = 0U;
+std::atomic<bool> rotated_180{};
 
 esp_err_t ReadReport(esp_lcd_touch_handle_t touch) {
     if (touch == nullptr || touch->io == nullptr) {
@@ -36,10 +38,18 @@ esp_err_t ReadReport(esp_lcd_touch_handle_t touch) {
     portENTER_CRITICAL(&touch->data.lock);
     touch->data.points = fingers;
     if (fingers != 0U) {
+        const auto x_last = static_cast<uint16_t>(touch->config.x_max - 1U);
+        const auto y_last = static_cast<uint16_t>(touch->config.y_max - 1U);
+        uint16_t bounded_x = std::min<uint16_t>(x, x_last);
+        uint16_t bounded_y = std::min<uint16_t>(y, y_last);
+        if (rotated_180.load(std::memory_order_relaxed)) {
+            bounded_x = static_cast<uint16_t>(x_last - bounded_x);
+            bounded_y = static_cast<uint16_t>(y_last - bounded_y);
+        }
         touch->data.coords[0] = {
             .track_id = kSingleTrack,
-            .x = std::min<uint16_t>(x, static_cast<uint16_t>(touch->config.x_max - 1U)),
-            .y = std::min<uint16_t>(y, static_cast<uint16_t>(touch->config.y_max - 1U)),
+            .x = bounded_x,
+            .y = bounded_y,
             .strength = 0U,
         };
     }
@@ -78,6 +88,8 @@ esp_err_t Delete(esp_lcd_touch_handle_t touch) {
 }
 
 }  // namespace
+
+void SetCst810Rotated180(bool rotated) { rotated_180.store(rotated, std::memory_order_relaxed); }
 
 esp_err_t NewCst810Touch(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t& config,
                          esp_lcd_touch_handle_t* touch_out) {

@@ -23,6 +23,10 @@ constexpr uint8_t kSettingsVersion = 3U;
 constexpr uint8_t kLocaleSettingsVersion = 1U;
 constexpr uint8_t kControlSettingsVersion = 1U;
 constexpr uint8_t kPerformanceOverlayFlag = 1U << 0U;
+constexpr uint8_t kBluetoothFlag = 1U << 1U;
+constexpr uint8_t kAutoRotateFlag = 1U << 2U;
+// Version 3 records also carry the optional board switches; older ones never set them.
+constexpr uint8_t kVersion3Flags = kPerformanceOverlayFlag | kBluetoothFlag | kAutoRotateFlag;
 
 struct SettingsRecord final {
     uint8_t version{};
@@ -55,7 +59,7 @@ static_assert(sizeof(ControlSettingsRecord) == 8U, "Remote Control settings v1 r
 
 bool ValidRecord(const SettingsRecord& record) {
     if (record.version != kSettingsVersion || record.brightness_percent > 100U || record.volume_percent > 100U ||
-        (record.flags & ~kPerformanceOverlayFlag) != 0U ||
+        (record.flags & ~kVersion3Flags) != 0U ||
         (record.auto_sleep_timeout_minutes != 0U && record.auto_sleep_timeout_minutes != 1U &&
          record.auto_sleep_timeout_minutes != 5U && record.auto_sleep_timeout_minutes != 10U &&
          record.auto_sleep_timeout_minutes != 30U) ||
@@ -199,6 +203,8 @@ bool SystemSettingsStore::Load(StatusLayerModel& model) const {
     model.brightness_percent = record.brightness_percent;
     model.volume_percent = record.volume_percent;
     model.performance_overlay_enabled = (record.flags & kPerformanceOverlayFlag) != 0U;
+    model.bluetooth_enabled = (record.flags & kBluetoothFlag) != 0U;
+    model.auto_rotate_enabled = (record.flags & kAutoRotateFlag) != 0U;
     model.auto_sleep_timeout_minutes = version1 ? kDefaultAutoSleepTimeoutMinutes : record.auto_sleep_timeout_minutes;
     model.theme_mode =
         version1 || version2 ? SystemThemeMode::kPureBlack : static_cast<SystemThemeMode>(record.theme_mode);
@@ -217,7 +223,9 @@ bool SystemSettingsStore::Save(const StatusLayerModel& model) const {
         .version = kSettingsVersion,
         .brightness_percent = model.brightness_percent,
         .volume_percent = model.volume_percent,
-        .flags = static_cast<uint8_t>(model.performance_overlay_enabled ? kPerformanceOverlayFlag : 0U),
+        .flags = static_cast<uint8_t>((model.performance_overlay_enabled ? kPerformanceOverlayFlag : 0U) |
+                                      (model.bluetooth_enabled ? kBluetoothFlag : 0U) |
+                                      (model.auto_rotate_enabled ? kAutoRotateFlag : 0U)),
         .auto_sleep_timeout_minutes = model.auto_sleep_timeout_minutes,
         .theme_mode = static_cast<uint8_t>(model.theme_mode)};
     esp_err_t error = nvs_set_blob(handle_, kSettingsKey, &record, sizeof(record));

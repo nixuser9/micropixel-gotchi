@@ -16,6 +16,7 @@
 #include "device/contracts/battery.hpp"
 #include "device/contracts/cellular.hpp"
 #include "device/contracts/power.hpp"
+#include "device/contracts/quick_controls.hpp"
 #include "device/contracts/wifi.hpp"
 #include "device/device_services.hpp"
 #include "esp_app_desc.h"
@@ -333,6 +334,31 @@ void RefreshStatusMetrics(host_ui::StatusLayerModel& model, const runtime::Insta
     (void)RefreshBatteryStatus(model, battery);
 }
 
+// Availability and connection come from the board. The enabled flags stay the
+// saved preferences, which the board follows once ApplyQuickControls ran.
+void RefreshQuickControls(host_ui::StatusLayerModel& model) {
+    device::QuickControls* controls = device::RegisteredQuickControls();
+    const device::QuickControlsSnapshot snapshot =
+        controls != nullptr ? controls->Snapshot() : device::QuickControlsSnapshot{};
+    model.bluetooth_available = snapshot.bluetooth_available;
+    model.bluetooth_connected = snapshot.bluetooth_available && snapshot.bluetooth_connected;
+    model.auto_rotate_available = snapshot.auto_rotate_available;
+}
+
+void ApplyQuickControls(const host_ui::StatusLayerModel& model) {
+    device::QuickControls* controls = device::RegisteredQuickControls();
+    if (controls == nullptr) {
+        return;
+    }
+    const device::QuickControlsSnapshot snapshot = controls->Snapshot();
+    if (snapshot.bluetooth_available && !controls->SetBluetoothEnabled(model.bluetooth_enabled)) {
+        ESP_LOGW(kTag, "Bluetooth could not be turned %s", model.bluetooth_enabled ? "on" : "off");
+    }
+    if (snapshot.auto_rotate_available && !controls->SetAutoRotateEnabled(model.auto_rotate_enabled)) {
+        ESP_LOGW(kTag, "auto-rotate could not be turned %s", model.auto_rotate_enabled ? "on" : "off");
+    }
+}
+
 void RefreshNetworkStatus(host_ui::StatusLayerModel& model, const device::WifiSnapshot& snapshot,
                           device::Cellular& cellular) {
     const auto cell = cellular.Snapshot();
@@ -350,6 +376,7 @@ void RefreshNetworkStatus(host_ui::StatusLayerModel& model, const device::WifiSn
     model.wifi_enabled = snapshot.enabled;
     model.wifi_connected = snapshot.connected;
     model.wifi_connecting = snapshot.connection_state == device::WifiConnectionState::kConnecting;
+    RefreshQuickControls(model);
 }
 
 void RefreshNetworkStatus(host_ui::StatusLayerModel& model, const device::Wifi& wifi, device::Cellular& cellular) {
@@ -1050,6 +1077,28 @@ bool RunStatusLayer(host_ui::SystemShell& shell, AppController* controller, devi
                 }
                 controls_changed = true;
                 break;
+            case host_ui::SystemUiActionType::kToggleBluetooth:
+            case host_ui::SystemUiActionType::kToggleAutoRotate: {
+                device::QuickControls* controls = device::RegisteredQuickControls();
+                if (controls == nullptr) {
+                    break;
+                }
+                const bool bluetooth = action->type == host_ui::SystemUiActionType::kToggleBluetooth;
+                bool& preference = bluetooth ? model.bluetooth_enabled : model.auto_rotate_enabled;
+                const bool requested = !preference;
+                const bool applied = bluetooth ? controls->SetBluetoothEnabled(requested)
+                                               : controls->SetAutoRotateEnabled(requested);
+                if (applied) {
+                    preference = requested;
+                    settings_changed = true;
+                } else {
+                    ESP_LOGW(kTag, "%s could not be turned %s", bluetooth ? "Bluetooth" : "auto-rotate",
+                             requested ? "on" : "off");
+                }
+                RefreshQuickControls(model);
+                controls_changed = true;
+                break;
+            }
             case host_ui::SystemUiActionType::kNetworkStateChanged:
                 RefreshNetworkStatus(model, wifi, cellular);
                 controls_changed = true;
@@ -4341,6 +4390,7 @@ void HostController::Run() {
         },
         this, status_model.idle_power_action);
     InitializeHostSettings(settings_store, status_model, wifi_, cellular_, remote_control_);
+    ApplyQuickControls(status_model);
     shell_.ApplyTheme(status_model.theme_mode);
     shell_.ApplyBrightness(status_model.brightness_percent);
     shell_.ApplyVolume(status_model.volume_percent);

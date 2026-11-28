@@ -27,6 +27,9 @@ constexpr bool kSwapXy = true;
 constexpr bool kMirrorX = false;
 constexpr bool kMirrorY = true;
 constexpr int kColumnGap = 24;
+// Turned upside down, both orders flip: rows run forwards, so the window
+// starts at line 0 (320 - 296 - 24).
+constexpr int kRotatedColumnGap = 0;
 // The hardware test's colour bars render correctly in BGR on this panel batch.
 // If red and blue appear exchanged on another batch, this is the one switch.
 constexpr lcd_rgb_element_order_t kColorOrder = LCD_RGB_ELEMENT_ORDER_BGR;
@@ -111,6 +114,23 @@ esp_err_t DisplayHardware::InitializePanel() {
     ESP_LOGI(kTag, "JD9853 %dx%d panel uses internal SRAM SPI DMA: block=%d bytes clock=%lu MHz",
              static_cast<int>(board::kDisplayWidth), static_cast<int>(board::kDisplayHeight), transfer_bytes,
              static_cast<unsigned long>(kLcdPixelClockHz / 1000000U));
+    return ESP_OK;
+}
+
+esp_err_t DisplayHardware::SetRotated180(bool rotated) {
+    if (panel_ == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (rotated == rotated_180_) {
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_mirror(panel_, rotated ? !kMirrorX : kMirrorX, rotated ? !kMirrorY : kMirrorY),
+                        kTag, "mirror panel failed");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(panel_, rotated ? kRotatedColumnGap : kColumnGap, 0), kTag,
+                        "set panel gap failed");
+    SetCst810Rotated180(rotated);
+    rotated_180_ = rotated;
+    ESP_LOGI(kTag, "screen turned %s", rotated ? "upside down" : "upright");
     return ESP_OK;
 }
 

@@ -57,6 +57,30 @@ esp_err_t BleAdvertiser::Start(const char* name_prefix) {
     return ESP_OK;
 }
 
+esp_err_t BleAdvertiser::Stop() {
+    if (!started_.load(std::memory_order_acquire)) {
+        return ESP_OK;
+    }
+    // Stops the host task (it returns from nimble_port_run and deletes itself),
+    // then frees the host and the controller.
+    const int rc = nimble_port_stop();
+    if (rc != 0) {
+        ESP_LOGE(kTag, "NimBLE stop failed: rc=%d", rc);
+        return ESP_FAIL;
+    }
+    const esp_err_t status = nimble_port_deinit();
+    if (status != ESP_OK) {
+        ESP_LOGE(kTag, "NimBLE deinit failed: %s", esp_err_to_name(status));
+        return status;
+    }
+    active_advertiser = nullptr;
+    advertising_.store(false, std::memory_order_release);
+    connected_.store(false, std::memory_order_release);
+    started_.store(false, std::memory_order_release);
+    ESP_LOGI(kTag, "Bluetooth LE stopped");
+    return ESP_OK;
+}
+
 void BleAdvertiser::HostTask(void*) {
     nimble_port_run();
     nimble_port_freertos_deinit();
@@ -147,6 +171,7 @@ int BleAdvertiser::OnGapEvent(ble_gap_event* event, void* context) {
 #else
 
 esp_err_t BleAdvertiser::Start(const char*) { return ESP_ERR_NOT_SUPPORTED; }
+esp_err_t BleAdvertiser::Stop() { return ESP_OK; }
 
 #endif
 

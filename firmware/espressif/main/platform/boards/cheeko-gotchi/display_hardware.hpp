@@ -18,6 +18,10 @@ class DisplayHardware final {
     [[nodiscard]] esp_lcd_panel_handle_t Panel() const { return panel_; }
     [[nodiscard]] esp_lcd_panel_io_handle_t PanelIo() const { return panel_io_; }
     [[nodiscard]] esp_lcd_touch_handle_t Touch() const { return touch_; }
+    // Turns the picture and touch through 180 degrees. The caller holds the
+    // LVGL adapter lock and redraws the whole screen afterwards.
+    [[nodiscard]] esp_err_t SetRotated180(bool rotated);
+    [[nodiscard]] bool Rotated180() const { return rotated_180_; }
 
    private:
     void ReleasePanel(bool bus_initialized);
@@ -26,6 +30,7 @@ class DisplayHardware final {
     esp_lcd_panel_io_handle_t panel_io_{};
     esp_lcd_panel_io_handle_t touch_io_{};
     esp_lcd_touch_handle_t touch_{};
+    bool rotated_180_{};
 };
 
 }  // namespace micropixel::platform::cheeko_gotchi

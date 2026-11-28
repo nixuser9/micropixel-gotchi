@@ -77,12 +77,15 @@ class StatusLayerUi final {
         int32_t height{};
     };
 
+    static constexpr uint32_t kQuickTileCount = 4U;
+
     struct Layout final {
         int32_t screen_width{};
         int32_t screen_height{};
         Bounds dialog{};
         int32_t dialog_hidden_y{};
-        Bounds quick[3]{};
+        // The fourth tile exists only where a layout gives it a size.
+        Bounds quick[kQuickTileCount]{};
         Bounds sliders[2]{};
         Bounds metrics[3]{};
         int32_t performance_overlay_y{};
@@ -128,6 +131,8 @@ class StatusLayerUi final {
         kWifi,
         kCellular,
         kPerformance,
+        kBluetooth,
+        kAutoRotate,
         kBrightness,
         kVolume,
     };
@@ -170,6 +175,7 @@ class StatusLayerUi final {
     void ResetObjectPointers();
     void UpdateQuickCardLocked(TouchTarget target, const char* detail, bool active, bool available);
     void UpdateControlsLocked(const host_ui::StatusLayerModel& model);
+    [[nodiscard]] bool AutoRotateTileAvailable(const host_ui::StatusLayerModel& model) const;
     void UpdateSramMetricLocked(const host_ui::StatusLayerModel& model);
     void DrawLayerLocked(const host_ui::StatusLayerModel& model);
     [[nodiscard]] const Layout& ActiveLayout() const;
@@ -201,9 +207,11 @@ class StatusLayerUi final {
     bool cellular_connected_{};
     lv_obj_t* cellular_sim_labels_[2]{};
     lv_obj_t* cellular_detail_values_[8]{};
-    lv_obj_t* quick_panels_[3]{};
-    lv_obj_t* quick_name_labels_[3]{};
-    lv_obj_t* quick_detail_labels_[3]{};
+    lv_obj_t* quick_panels_[kQuickTileCount]{};
+    lv_obj_t* quick_name_labels_[kQuickTileCount]{};
+    lv_obj_t* quick_detail_labels_[kQuickTileCount]{};
+    // Boards without cellular show Bluetooth in the second tile.
+    bool bluetooth_tile_{};
     lv_obj_t* slider_value_labels_[2]{};
     lv_obj_t* slider_controls_[2]{};
     lv_obj_t* sram_value_label_{};

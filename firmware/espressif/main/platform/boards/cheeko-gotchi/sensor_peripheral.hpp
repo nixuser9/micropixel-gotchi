@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 
 #include "device/contracts/sensors.hpp"
 #include "driver/i2c_master.h"
@@ -27,8 +28,23 @@ class SensorPeripheral final : public device::SensorPeripheral {
     [[nodiscard]] int32_t Read(device::PeripheralChannelId channel, device::SensorValues& values_out) override;
     void Stop(device::PeripheralChannelId channel) override;
 
+    // Host-side reads for auto-rotate, in the app frame (X right, Y up, Z out
+    // of the screen, +1 g along "up"). They share the App's samples while an
+    // App streams the sensor, and run the sensor at 10 Hz otherwise.
+    [[nodiscard]] esp_err_t ReadHost(float (&values)[3]);
+    // Powers the sensor down again when no App is using it.
+    void ReleaseHost();
+    // Apps keep their frame relative to the screen when it is turned upside down.
+    void SetScreenRotated180(bool rotated) { screen_rotated_.store(rotated, std::memory_order_relaxed); }
+
    private:
+    static void ToAppFrame(float (&values)[3]);
+
     i2c_master_bus_handle_t bus_{};
+    buses::I2cExecutor* executor_{};
+    std::atomic<bool> guest_active_{};
+    std::atomic<bool> host_configured_{};
+    std::atomic<bool> screen_rotated_{};
     drivers::Sc7a20htr acceleration_{};
     std::array<sensors::PolledVectorSensorPeripheral::Channel, 1> channels_{{
         {kAcceleration, MICROPIXEL_SENSOR_ACCELERATION, acceleration_, "gotchi_accel"},
