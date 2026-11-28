@@ -66,6 +66,7 @@ class Es7210Microphone final {
     static void TaskEntry(void* context);
     void TaskLoop();
     [[nodiscard]] esp_err_t OpenCodec();
+    void LogGainRegisters() const;
     void Publish(const int16_t* frames, uint32_t frame_count);
 
     Es7210MicrophoneConfig config_{};

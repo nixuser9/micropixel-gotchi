@@ -25,6 +25,7 @@ constexpr TickType_t kSinkPollDelay = pdMS_TO_TICKS(50U);
 constexpr uint32_t kSinkWaitPolls = 200U;  // Ten seconds.
 constexpr uint32_t kMclkMultiple = 256U;
 constexpr int16_t kSilenceDbfs = -96;
+constexpr int kMic1GainRegister = 0x43;
 
 int16_t ToDbfs(double magnitude) {
     if (magnitude < 1.0) {
@@ -101,12 +102,29 @@ esp_err_t Es7210Microphone::OpenCodec() {
     sample.channel_mask = 0x03U;
     sample.sample_rate = sample_rate_;
     sample.mclk_multiple = kMclkMultiple;
+    // Gain goes in after enable(), the order esp_codec_dev_open() followed by
+    // esp_codec_dev_set_in_gain() uses. Raising the gain before enable() had no
+    // audible effect on the Gotchi, so starting the ADC likely resets the PGA.
     if (codec_if_->set_fs(codec_if_, &sample) != ESP_CODEC_DEV_OK ||
-        codec_if_->set_mic_gain(codec_if_, config_.gain_db) != ESP_CODEC_DEV_OK ||
-        codec_if_->enable(codec_if_, true) != ESP_CODEC_DEV_OK) {
+        codec_if_->enable(codec_if_, true) != ESP_CODEC_DEV_OK ||
+        codec_if_->set_mic_gain(codec_if_, config_.gain_db) != ESP_CODEC_DEV_OK) {
         return ESP_FAIL;
     }
+    LogGainRegisters();
     return ESP_OK;
+}
+
+void Es7210Microphone::LogGainRegisters() const {
+    const audio_codec_ctrl_if_t* control = control_.Interface();
+    uint8_t gains[2]{};
+    for (int channel = 0; channel < 2; ++channel) {
+        if (control->read_reg(control, kMic1GainRegister + channel, 1, &gains[channel], 1) != ESP_CODEC_DEV_OK) {
+            ESP_LOGW(config_.log_tag, "%s: could not read MIC%d gain register", config_.name, channel + 1);
+            return;
+        }
+    }
+    // Bits 3:0 hold the PGA step and bit 4 enables the PGA.
+    ESP_LOGI(config_.log_tag, "%s gain registers: MIC1=0x%02x MIC2=0x%02x", config_.name, gains[0], gains[1]);
 }
 
 void Es7210Microphone::TaskEntry(void* context) {
