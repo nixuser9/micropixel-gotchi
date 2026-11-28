@@ -6,6 +6,7 @@ list(APPEND micropixel_sources
     "platform/boards/cheeko-gotchi/platform.cpp"
     "platform/boards/cheeko-gotchi/sensor_peripheral.cpp"
     "platform/boards/esp32-s3-common/display_shadow.cpp"
+    "platform/bluetooth/ble_advertiser.cpp"
     "platform/drivers/sensors/sc7a20htr.cpp"
     "platform/input/esp_lcd_touch_input.cpp"
     "platform/input/gpio_key_input.cpp"
@@ -13,3 +14,7 @@ list(APPEND micropixel_sources
     "platform/transports/development_display_control.cpp"
     "platform/transports/usb_serial_jtag_local_control.cpp"
 )
+
+if(CONFIG_BT_ENABLED)
+    list(APPEND micropixel_requires bt)
+endif()

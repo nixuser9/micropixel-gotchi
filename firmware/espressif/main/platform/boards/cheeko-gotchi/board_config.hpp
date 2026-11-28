@@ -6,6 +6,7 @@
 #include "driver/gpio.h"
 #include "driver/i2c_types.h"
 #include "driver/spi_common.h"
+#include "sdkconfig.h"
 
 // Cheeko Gotchi (OSTB_XIAOZHI_V1.2): ESP32-S3R8, 16 MB flash, native USB.
 // Pins come from the board schematic and the factory hardware-test firmware,
@@ -39,6 +40,9 @@ inline constexpr gpio_num_t kI2sMasterClock = GPIO_NUM_5;
 inline constexpr gpio_num_t kI2sBitClock = GPIO_NUM_15;
 inline constexpr gpio_num_t kI2sWordSelect = GPIO_NUM_16;
 inline constexpr gpio_num_t kI2sDataOut = GPIO_NUM_6;
+// ES7210 SDOUT into the S3. It shares MCLK/BCLK/WS above, so I2S0 runs full
+// duplex. The pin comes from Kconfig until the schematic confirms it.
+inline constexpr gpio_num_t kI2sDataIn = static_cast<gpio_num_t>(CONFIG_MICROPIXEL_GOTCHI_MIC_DATA_IN_GPIO);
 // NS4150B class-D enable, active high with a pull-down on the board.
 inline constexpr gpio_num_t kAmplifierEnable = GPIO_NUM_4;
 

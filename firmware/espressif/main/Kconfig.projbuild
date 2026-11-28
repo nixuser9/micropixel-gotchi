@@ -203,9 +203,9 @@ menu "MicroPixel board backends"
         help
             Bring up the Cheeko Gotchi's 296x240 JD9853 SPI panel, CST810
             touch controller, ES8311 audio output, SC7A20/LIS2DH12
-            accelerometer, front keys, native Wi-Fi, Guest Graphics and App
-            Hall. The ES7210 microphones and battery gauge remain outside this
-            board profile.
+            accelerometer, ES7210 microphones (Host capture only), front keys,
+            native Wi-Fi, optional Bluetooth LE advertising, Guest Graphics and
+            App Hall. The battery gauge remains outside this board profile.
 
     config MICROPIXEL_BOARD_NULL
         bool "Null board"
@@ -215,6 +215,37 @@ menu "MicroPixel board backends"
             hardware-independent compile checks.
 
     endchoice
+
+    config MICROPIXEL_GOTCHI_MIC_DATA_IN_GPIO
+        int "Cheeko Gotchi ES7210 I2S data-in GPIO (-1 disables the microphones)"
+        depends on MICROPIXEL_BOARD_CHEEKO_GOTCHI
+        range -1 48
+        default 7
+        help
+            ESP32-S3 GPIO wired to the ES7210 SDOUT line. The microphones
+            share MCLK, BCLK and WS with the ES8311, so I2S0 runs full duplex
+            when this is set. The default is unverified against the
+            OSTB_XIAOZHI_V1.2 schematic; correct it here if the capture log
+            reports silence.
+
+    config MICROPIXEL_GOTCHI_MIC_SELF_TEST_SECONDS
+        int "Seconds of microphone level logging after boot"
+        depends on MICROPIXEL_BOARD_CHEEKO_GOTCHI
+        range 0 3600
+        default 60
+        help
+            Logs MIC1/MIC2 peak levels every two seconds for this long after
+            capture starts, so the wiring can be checked from the serial log
+            or the local-control LOG_READ command. Zero disables the log.
+
+    config MICROPIXEL_BLE_ADVERTISING
+        bool "Start Bluetooth LE advertising at boot"
+        depends on BT_NIMBLE_ENABLED
+        default y
+        help
+            Brings up NimBLE and advertises the device as a connectable
+            peripheral with the standard GAP and GATT services. No Guest API
+            or pairing flow uses it yet.
 
     config MICROPIXEL_SMOKE_AUTORUN_FIRST_APP
         bool "Automatically run the first App once during Null-board smoke testing"

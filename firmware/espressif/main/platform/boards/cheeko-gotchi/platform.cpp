@@ -16,7 +16,9 @@
 #include "host/ui/lvgl/square_common/status_layer_transition.hpp"
 #include "platform/adapters/graphics_adapter.hpp"
 #include "platform/audio/audio_engine.hpp"
+#include "platform/audio/es7210_microphone.hpp"
 #include "platform/audio/es8311_i2s_audio_sink.hpp"
+#include "platform/bluetooth/ble_advertiser.hpp"
 #include "platform/boards/cheeko-gotchi/board_config.hpp"
 #include "platform/boards/cheeko-gotchi/board_hardware.hpp"
 #include "platform/boards/cheeko-gotchi/display_hardware.hpp"
@@ -55,8 +57,8 @@ static_assert(kHeight == ui_profile::Layout::kHeight);
 inline constexpr int kLvglTaskCore = task_policy::kSystemCore;
 inline constexpr graphics::SurfacePixelFormat kGuestSurfaceFormat = graphics::SurfacePixelFormat::kRgb565;
 inline constexpr int kStartupBrightnessPercent = 80;
-// ES8311 output only. The ES7210 microphones share the I2S bus but MicroPixel
-// has no capture contract, so they stay in reset.
+// ES8311 output and ES7210 capture share I2S0 (full duplex) at one rate. The
+// microphones are Host-only: there is no Guest capture contract yet.
 inline constexpr uint32_t kAudioSampleRate = 16000U;
 
 // Board-owned input control stays in internal RAM, including the polled touch.
@@ -237,6 +239,17 @@ class CheekoGotchiBoard final : public Board {
         if (audio_status != ESP_OK) {
             ESP_LOGW(kTag, "audio unavailable for this boot: %s", esp_err_to_name(audio_status));
         }
+        esp_err_t microphone_status = ESP_ERR_NOT_SUPPORTED;
+        if (audio_status == ESP_OK && board_detail::board::kI2sDataIn != GPIO_NUM_NC) {
+            microphone_status = microphone_.Configure(hardware_.I2cBus(), state_.i2c_executor);
+            if (microphone_status == ESP_OK) {
+                microphone_status =
+                    microphone_.Start(audio_output_, audio_output_.SampleRate(), task_policy::kSystemCore);
+            }
+            if (microphone_status != ESP_OK) {
+                ESP_LOGW(kTag, "microphones unavailable for this boot: %s", esp_err_to_name(microphone_status));
+            }
+        }
         ESP_RETURN_ON_ERROR(boot_button_.Initialize(state_.ui.Input()), kTag, "initialize BOOT key failed");
         ESP_RETURN_ON_ERROR(volume_down_button_.Initialize(state_.ui.Input()), kTag, "initialize VOL- key failed");
         ESP_RETURN_ON_ERROR(volume_up_button_.Initialize(state_.ui.Input()), kTag, "initialize VOL+ key failed");
@@ -279,8 +292,16 @@ class CheekoGotchiBoard final : public Board {
                                                 "Built-in accelerometer") &&
                          registered;
         }
-        ESP_LOGI(kTag, "ready: JD9853 + %s, native Wi-Fi, audio=%s, accel=%s",
+        esp_err_t ble_status = ESP_ERR_NOT_SUPPORTED;
+#if CONFIG_MICROPIXEL_BLE_ADVERTISING
+        ble_status = ble_.Start("Gotchi");
+        if (ble_status != ESP_OK) {
+            ESP_LOGW(kTag, "Bluetooth LE unavailable for this boot: %s", esp_err_to_name(ble_status));
+        }
+#endif
+        ESP_LOGI(kTag, "ready: JD9853 + %s, native Wi-Fi, audio=%s, mic=%s, ble=%s, accel=%s",
                  touch_status == ESP_OK ? "CST810" : "no touch", audio_status == ESP_OK ? "ES8311" : "off",
+                 microphone_status == ESP_OK ? "ES7210" : "off", ble_status == ESP_OK ? "on" : "off",
                  sensors_.acceleration_available() ? "on" : "off");
         return registered && context.Publish(registration) ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
@@ -317,6 +338,7 @@ class CheekoGotchiBoard final : public Board {
                                                 .bit_clock = board_detail::board::kI2sBitClock,
                                                 .word_select = board_detail::board::kI2sWordSelect,
                                                 .data_out = board_detail::board::kI2sDataOut,
+                                                .data_in = board_detail::board::kI2sDataIn,
                                                 .amplifier_enable = board_detail::board::kAmplifierEnable,
                                                 .codec_i2c_address = 0x18U,
                                                 .sample_rate = detail::kAudioSampleRate,
@@ -329,6 +351,16 @@ class CheekoGotchiBoard final : public Board {
                                             },
                                             // The NS4150B runs from the battery rail, above the codec's 3.3 V.
                                             {.amplifier_voltage = 5.0F, .codec_dac_voltage = 3.3F}};
+    audio::Es7210Microphone microphone_{{
+        .name = "Cheeko Gotchi ES7210",
+        .log_tag = "gotchi_mic",
+        .i2c_port = board_detail::board::kI2cPort,
+        .i2c_clock_hz = 100000U,
+        .gain_db = 30.0F,
+        .self_test_report_ms = 2000U,
+        .self_test_seconds = CONFIG_MICROPIXEL_GOTCHI_MIC_SELF_TEST_SECONDS,
+    }};
+    bluetooth::BleAdvertiser ble_{};
     CheekoGotchiPresentation presentation_;
     host_ui::lvgl::square_common::SquareSystemUi system_ui_;
     // Apps see the three front keys as confirm and left/right.
