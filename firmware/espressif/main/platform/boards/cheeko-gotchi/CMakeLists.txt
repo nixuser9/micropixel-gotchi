@@ -18,3 +18,8 @@ list(APPEND micropixel_sources
 if(CONFIG_BT_ENABLED)
     list(APPEND micropixel_requires bt)
 endif()
+
+if(CONFIG_MICROPIXEL_GOTCHI_PIN_PROBE)
+    list(APPEND micropixel_sources "platform/boards/cheeko-gotchi/pin_probe.cpp")
+    list(APPEND micropixel_requires esp_adc)
+endif()

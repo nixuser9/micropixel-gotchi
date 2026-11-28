@@ -238,6 +238,15 @@ menu "MicroPixel board backends"
             capture starts, so the wiring can be checked from the serial log
             or the local-control LOG_READ command. Zero disables the log.
 
+    config MICROPIXEL_GOTCHI_PIN_PROBE
+        bool "Cheeko Gotchi read-only pin probe (bring-up diagnostic)"
+        depends on MICROPIXEL_BOARD_CHEEKO_GOTCHI
+        default n
+        help
+            For ten minutes after boot, logs level changes on the board's
+            spare GPIOs and ADC ranges on GPIO1/GPIO3 under the gotchi_probe
+            tag, to locate the power key and battery sense lines. Read-only.
+
     config MICROPIXEL_BLE_ADVERTISING
         bool "Start Bluetooth LE advertising at boot"
         depends on BT_NIMBLE_ENABLED

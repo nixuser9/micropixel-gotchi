@@ -22,6 +22,7 @@
 #include "platform/boards/cheeko-gotchi/board_config.hpp"
 #include "platform/boards/cheeko-gotchi/board_hardware.hpp"
 #include "platform/boards/cheeko-gotchi/display_hardware.hpp"
+#include "platform/boards/cheeko-gotchi/pin_probe.hpp"
 #include "platform/boards/cheeko-gotchi/sensor_peripheral.hpp"
 #include "platform/boards/esp32-s3-common/display_shadow.hpp"
 #include "platform/buses/i2c_executor.hpp"
@@ -292,6 +293,11 @@ class CheekoGotchiBoard final : public Board {
                                                 "Built-in accelerometer") &&
                          registered;
         }
+#if CONFIG_MICROPIXEL_GOTCHI_PIN_PROBE
+        if (const esp_err_t probe_status = board_detail::StartPinProbe(); probe_status != ESP_OK) {
+            ESP_LOGW(kTag, "pin probe unavailable: %s", esp_err_to_name(probe_status));
+        }
+#endif
         esp_err_t ble_status = ESP_ERR_NOT_SUPPORTED;
 #if CONFIG_MICROPIXEL_BLE_ADVERTISING
         ble_status = ble_.Start("Gotchi");
