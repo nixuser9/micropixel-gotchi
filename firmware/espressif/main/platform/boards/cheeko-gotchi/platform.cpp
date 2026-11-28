@@ -362,7 +362,7 @@ class CheekoGotchiBoard final : public Board {
         .log_tag = "gotchi_mic",
         .i2c_port = board_detail::board::kI2cPort,
         .i2c_clock_hz = 100000U,
-        .gain_db = 30.0F,
+        .gain_db = 36.0F,
         .self_test_report_ms = 2000U,
         .self_test_seconds = CONFIG_MICROPIXEL_GOTCHI_MIC_SELF_TEST_SECONDS,
     }};

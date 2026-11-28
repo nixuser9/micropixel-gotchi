@@ -24,6 +24,8 @@ constexpr char kNvsStateKey[] = "state";
 constexpr uint32_t kStoredStateMagic = 0x57494649U;
 constexpr uint16_t kStoredStateVersion = 1U;
 constexpr uint8_t kReconnectAttemptLimit = 2U;
+// Below this a remembered-channel match triggers an all-channel scan first.
+constexpr int8_t kPreferredDiscoveryRssi = -75;
 constexpr int64_t kUserScanDiscoveryHoldoffUs = 20LL * 1000LL * 1000LL;
 constexpr std::array<int64_t, 4U> kDiscoveryBackoffUs = {
     60LL * 1000LL * 1000LL,
@@ -1002,11 +1004,28 @@ void WifiManager::HandleScanDone() {
                 }
             }
 
+            // A remembered channel can hold a distant node of a mesh or
+            // extender network. Accept a weak match there only after a scan of
+            // every channel has had the chance to find a stronger one.
+            const bool weak_channel_match =
+                best_profile_index >= 0 && !full_discovery && best_rssi < kPreferredDiscoveryRssi;
+            if (weak_channel_match) {
+                ESP_LOGI(kTag, "saved network is weak on channel %u (rssi=%d); scanning all channels",
+                         records[best_record_index].primary, best_rssi);
+            }
+
             if (start_user_scan) {
                 Cold().snapshot.scanning = false;
                 scan_purpose_ = ScanPurpose::kNone;
                 discovery_channel_count_ = 0U;
                 discovery_channel_index_ = 0U;
+                RebuildSnapshotLocked();
+            } else if (weak_channel_match) {
+                Cold().snapshot.scanning = false;
+                scan_purpose_ = ScanPurpose::kNone;
+                discovery_channel_count_ = 0U;
+                discovery_channel_index_ = 0U;
+                start_full_discovery = true;
                 RebuildSnapshotLocked();
             } else if (best_profile_index >= 0) {
                 active_profile_index_ = best_profile_index;
