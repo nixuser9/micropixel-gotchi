@@ -2,9 +2,12 @@
 #include "platform/platform.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstdio>
 #include <expected>
 
+#include "device/contracts/quick_controls.hpp"
 #include "esp_check.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
@@ -19,7 +22,6 @@
 #include "platform/audio/es7210_microphone.hpp"
 #include "platform/audio/es8311_i2s_audio_sink.hpp"
 #include "platform/bluetooth/ble_advertiser.hpp"
-#include "device/contracts/quick_controls.hpp"
 #include "platform/boards/cheeko-gotchi/auto_rotate.hpp"
 #include "platform/boards/cheeko-gotchi/board_config.hpp"
 #include "platform/boards/cheeko-gotchi/board_hardware.hpp"
@@ -350,6 +352,18 @@ class CheekoGotchiBoard final : public Board {
 #if CONFIG_MICROPIXEL_GOTCHI_PIN_PROBE
         if (const esp_err_t probe_status = board_detail::StartPinProbe(); probe_status != ESP_OK) {
             ESP_LOGW(kTag, "pin probe unavailable: %s", esp_err_to_name(probe_status));
+        }
+        // Every device on the shared bus: a battery gauge or charger would answer here.
+        {
+            std::array<char, 160> found{};
+            int used = 0;
+            for (uint8_t address = 0x08U; address <= 0x77U; ++address) {
+                if (audio::CodecI2cControl::Probe(hardware_.I2cBus(), state_.i2c_executor, address) == ESP_OK) {
+                    used += std::snprintf(found.data() + used, found.size() - static_cast<size_t>(used), "0x%02x ",
+                                          address);
+                }
+            }
+            ESP_LOGI(kTag, "I2C devices answering: %s", found.data());
         }
 #endif
         // Bluetooth and auto-rotate start when the Host applies the saved settings.

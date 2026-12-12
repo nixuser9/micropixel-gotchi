@@ -24,8 +24,9 @@ constexpr std::array<gpio_num_t, 9> kConfiguredInputs{GPIO_NUM_18, GPIO_NUM_21, 
 // Read without reconfiguring: GPIO7 is the guessed ES7210 data-in pin and is
 // owned by I2S. A data line shows hundreds of toggles per window.
 constexpr gpio_num_t kObservedOnly = GPIO_NUM_7;
-// Spare ADC1 pads; a battery divider or a key pulled to ground shows here.
-constexpr std::array<int, 2> kAdcPins{1, 3};
+// Spare ADC pads; a battery divider or a key pulled to ground shows here.
+// GPIO18 is on ADC2, which Wi-Fi shares: a read that loses to Wi-Fi is skipped.
+constexpr std::array<int, 3> kAdcPins{1, 3, 18};
 constexpr uint32_t kSamplePeriodMs = 2U;
 constexpr uint32_t kWindowSamples = 1000U;    // Two-second report window.
 constexpr uint32_t kAdcEverySamples = 25U;    // 20 Hz ADC sampling.
@@ -41,7 +42,8 @@ struct ProbeState final {
     std::array<int, kAdcPins.size()> adc_max{};
     std::array<adc_channel_t, kAdcPins.size()> adc_channel{};
     std::array<bool, kAdcPins.size()> adc_ready{};
-    adc_oneshot_unit_handle_t adc{};
+    std::array<adc_oneshot_unit_handle_t, kAdcPins.size()> adc_unit{};
+    adc_oneshot_unit_handle_t adc_by_unit[2]{};
 };
 
 gpio_num_t DigitalPin(size_t index) {
@@ -52,19 +54,27 @@ int ApproxMillivolts(int raw) { return raw * 3100 / 4095; }
 
 void ProbeTask(void*) {
     static ProbeState state{};
-    adc_oneshot_unit_init_cfg_t unit_config{};
-    unit_config.unit_id = ADC_UNIT_1;
-    if (adc_oneshot_new_unit(&unit_config, &state.adc) == ESP_OK) {
-        for (size_t index = 0U; index < kAdcPins.size(); ++index) {
-            adc_unit_t unit{};
-            adc_oneshot_chan_cfg_t channel_config{};
-            channel_config.atten = ADC_ATTEN_DB_12;
-            channel_config.bitwidth = ADC_BITWIDTH_12;
-            state.adc_ready[index] =
-                adc_oneshot_io_to_channel(kAdcPins[index], &unit, &state.adc_channel[index]) == ESP_OK &&
-                unit == ADC_UNIT_1 &&
-                adc_oneshot_config_channel(state.adc, state.adc_channel[index], &channel_config) == ESP_OK;
+    for (size_t index = 0U; index < kAdcPins.size(); ++index) {
+        adc_unit_t unit{};
+        if (adc_oneshot_io_to_channel(kAdcPins[index], &unit, &state.adc_channel[index]) != ESP_OK ||
+            (unit != ADC_UNIT_1 && unit != ADC_UNIT_2)) {
+            continue;
         }
+        adc_oneshot_unit_handle_t& handle = state.adc_by_unit[unit == ADC_UNIT_1 ? 0 : 1];
+        if (handle == nullptr) {
+            adc_oneshot_unit_init_cfg_t unit_config{};
+            unit_config.unit_id = unit;
+            if (adc_oneshot_new_unit(&unit_config, &handle) != ESP_OK) {
+                handle = nullptr;
+                continue;
+            }
+        }
+        adc_oneshot_chan_cfg_t channel_config{};
+        channel_config.atten = ADC_ATTEN_DB_12;
+        channel_config.bitwidth = ADC_BITWIDTH_12;
+        state.adc_unit[index] = handle;
+        state.adc_ready[index] =
+            adc_oneshot_config_channel(handle, state.adc_channel[index], &channel_config) == ESP_OK;
     }
     for (size_t index = 0U; index < kDigitalCount; ++index) {
         state.level[index] = gpio_get_level(DigitalPin(index));
@@ -92,7 +102,7 @@ void ProbeTask(void*) {
                 for (size_t index = 0U; index < kAdcPins.size(); ++index) {
                     int raw = 0;
                     if (state.adc_ready[index] &&
-                        adc_oneshot_read(state.adc, state.adc_channel[index], &raw) == ESP_OK) {
+                        adc_oneshot_read(state.adc_unit[index], state.adc_channel[index], &raw) == ESP_OK) {
                         state.adc_min[index] = std::min(state.adc_min[index], raw);
                         state.adc_max[index] = std::max(state.adc_max[index], raw);
                     }
@@ -126,8 +136,10 @@ void ProbeTask(void*) {
         ++window;
     }
     ESP_LOGI(kTag, "pin probe finished");
-    if (state.adc != nullptr) {
-        (void)adc_oneshot_del_unit(state.adc);
+    for (adc_oneshot_unit_handle_t handle : state.adc_by_unit) {
+        if (handle != nullptr) {
+            (void)adc_oneshot_del_unit(handle);
+        }
     }
     vTaskDelete(nullptr);
 }
