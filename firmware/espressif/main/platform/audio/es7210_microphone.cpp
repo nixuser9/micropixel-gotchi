@@ -154,8 +154,23 @@ void Es7210Microphone::Publish(const int16_t* frames, uint32_t frame_count) {
     }
     left_peak_dbfs_.store(ToDbfs(left_peak), std::memory_order_relaxed);
     right_peak_dbfs_.store(ToDbfs(right_peak), std::memory_order_relaxed);
-    rms_dbfs_.store(ToDbfs(std::sqrt(sum_squares / std::max<uint32_t>(frame_count, 1U))), std::memory_order_relaxed);
+    const int16_t rms_dbfs = ToDbfs(std::sqrt(sum_squares / std::max<uint32_t>(frame_count, 1U)));
+    rms_dbfs_.store(rms_dbfs, std::memory_order_relaxed);
     frames_captured_.fetch_add(frame_count, std::memory_order_relaxed);
+
+    // One detector step per capture chunk (10 ms), on the capture task only.
+    const SpeechDetector::Event event = detector_.Update(static_cast<float>(rms_dbfs));
+    noise_floor_dbfs_.store(static_cast<int16_t>(std::lround(detector_.NoiseFloorDbfs())), std::memory_order_relaxed);
+    if (event == SpeechDetector::Event::kSpeechStart) {
+        speaking_.store(true, std::memory_order_release);
+        const uint32_t count = speech_events_.fetch_add(1U, std::memory_order_relaxed) + 1U;
+        ESP_LOGI(config_.log_tag, "speech start (#%lu, floor %.0f dBFS)", static_cast<unsigned long>(count),
+                 static_cast<double>(detector_.NoiseFloorDbfs()));
+    } else if (event == SpeechDetector::Event::kSpeechEnd) {
+        speaking_.store(false, std::memory_order_release);
+        ESP_LOGI(config_.log_tag, "speech end (%lu ms)",
+                 static_cast<unsigned long>(detector_.LastSpeechFrames() * 10U));
+    }
 }
 
 void Es7210Microphone::TaskLoop() {
@@ -217,6 +232,9 @@ MicrophoneLevel Es7210Microphone::Level() const {
         .right_peak_dbfs = right_peak_dbfs_.load(std::memory_order_relaxed),
         .rms_dbfs = rms_dbfs_.load(std::memory_order_relaxed),
         .frames_captured = frames_captured_.load(std::memory_order_relaxed),
+        .speaking = speaking_.load(std::memory_order_acquire),
+        .noise_floor_dbfs = noise_floor_dbfs_.load(std::memory_order_relaxed),
+        .speech_events = speech_events_.load(std::memory_order_relaxed),
     };
 }
 

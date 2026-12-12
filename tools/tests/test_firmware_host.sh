@@ -378,6 +378,9 @@ build_and_run font_registry_mosaico \
 build_and_run power_policy \
     "$workspace_root/tools/tests/test_power_policy.cpp"
 
+build_and_run speech_detector \
+    "$workspace_root/tools/tests/test_speech_detector.cpp"
+
 build_and_run device_services \
     -I "$workspace_root/guest" \
     "$workspace_root/tools/tests/test_device_services.cpp" \

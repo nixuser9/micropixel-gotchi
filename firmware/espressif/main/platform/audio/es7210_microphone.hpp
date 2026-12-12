@@ -10,6 +10,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "platform/audio/codec_i2c_control.hpp"
+#include "platform/audio/speech_detector.hpp"
 
 namespace micropixel::platform::buses {
 class I2cExecutor;
@@ -36,6 +37,10 @@ struct MicrophoneLevel final {
     int16_t right_peak_dbfs{-96};
     int16_t rms_dbfs{-96};
     uint32_t frames_captured{};
+    // Always-on speech detection on the capture path (see SpeechDetector).
+    bool speaking{};
+    int16_t noise_floor_dbfs{-96};
+    uint32_t speech_events{};  // Speech runs that have started since boot.
 };
 
 // ES7210 microphone ADC in I2S slave mode on the receive half of a
@@ -83,6 +88,10 @@ class Es7210Microphone final {
     std::atomic<int16_t> right_peak_dbfs_{-96};
     std::atomic<int16_t> rms_dbfs_{-96};
     std::atomic<uint32_t> frames_captured_{};
+    SpeechDetector detector_{};
+    std::atomic<bool> speaking_{};
+    std::atomic<int16_t> noise_floor_dbfs_{-96};
+    std::atomic<uint32_t> speech_events_{};
 };
 
 }  // namespace micropixel::platform::audio
